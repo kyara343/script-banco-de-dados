@@ -1,0 +1,149 @@
+CREATE DATABASE sistema_estoque;
+USE sistema_estoque;
+
+CREATE TABLE produtos (
+    id_produto INT PRIMARY KEY AUTO_INCREMENT,
+    nome VARCHAR(100) NOT NULL,
+    categoria VARCHAR(50) NOT NULL,
+    quantidade INT NOT NULL DEFAULT 0,
+    valor_unitario DECIMAL(10,2) NOT NULL,
+    data_cadastro DATE NOT NULL DEFAULT (CURRENT_DATE),
+    ativo BOOLEAN DEFAULT TRUE
+);
+
+CREATE TABLE movimentacoes (
+    id_movimentacao INT PRIMARY KEY AUTO_INCREMENT,
+    id_produto INT NOT NULL,
+    tipo_movimento ENUM('ENTRADA', 'SAIDA') NOT NULL,
+    quantidade INT NOT NULL,
+    valor_unitario_momento DECIMAL(10,2) NOT NULL,
+    data_inicial DATE NOT NULL,
+    data_final DATE,
+    data_movimento DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    observacao TEXT,
+    usuario_responsavel VARCHAR(80) NOT NULL,
+    FOREIGN KEY (id_produto) REFERENCES produtos(id_produto)
+);
+
+CREATE TABLE categorias (
+    id_categoria INT PRIMARY KEY AUTO_INCREMENT,
+    nome_categoria VARCHAR(50) NOT NULL UNIQUE,
+    descricao TEXT,
+    ativo BOOLEAN DEFAULT TRUE
+);
+
+CREATE TABLE fornecedores (
+    id_fornecedor INT PRIMARY KEY AUTO_INCREMENT,
+    nome_fornecedor VARCHAR(100) NOT NULL,
+    cnpj VARCHAR(18) UNIQUE,
+    telefone VARCHAR(20),
+    email VARCHAR(100),
+    endereco TEXT,
+    ativo BOOLEAN DEFAULT TRUE
+);
+
+CREATE TABLE compras (
+    id_compra INT PRIMARY KEY AUTO_INCREMENT,
+    id_produto INT NOT NULL,
+    id_fornecedor INT,
+    quantidade_comprada INT NOT NULL,
+    valor_unitario_compra DECIMAL(10,2) NOT NULL,
+    data_compra DATE NOT NULL DEFAULT (CURRENT_DATE),
+    data_prevista_entrega DATE,
+    data_entrega DATE,
+    status_compra ENUM('PENDENTE', 'ENTREGUE', 'CANCELADO', 'PARCIAL') DEFAULT 'PENDENTE',
+    observacao TEXT,
+    FOREIGN KEY (id_produto) REFERENCES produtos(id_produto),
+    FOREIGN KEY (id_fornecedor) REFERENCES fornecedores(id_fornecedor)
+);
+
+CREATE VIEW vw_estoque AS
+SELECT 
+    p.id_produto,
+    p.nome AS nome_produto,
+    p.categoria,
+    p.quantidade AS quantidade_atual,
+    p.valor_unitario,
+    ROUND(p.quantidade * p.valor_unitario, 2) AS valor_total_item
+FROM produtos p
+WHERE p.ativo = TRUE;
+
+DELIMITER $$
+
+CREATE TRIGGER trg_atualizar_estoque
+AFTER INSERT ON movimentacoes
+FOR EACH ROW
+BEGIN
+    IF NEW.tipo_movimento = 'ENTRADA' THEN
+        UPDATE produtos 
+        SET quantidade = quantidade + NEW.quantidade
+        WHERE id_produto = NEW.id_produto;
+    ELSEIF NEW.tipo_movimento = 'SAIDA' THEN
+        UPDATE produtos 
+        SET quantidade = quantidade - NEW.quantidade
+        WHERE id_produto = NEW.id_produto;
+    END IF;
+END$$
+
+CREATE TRIGGER trg_validar_estoque_saida
+BEFORE INSERT ON movimentacoes
+FOR EACH ROW
+BEGIN
+    DECLARE estoque_atual INT;
+    
+    IF NEW.tipo_movimento = 'SAIDA' THEN
+        SELECT quantidade INTO estoque_atual 
+        FROM produtos 
+        WHERE id_produto = NEW.id_produto;
+        
+        IF estoque_atual < NEW.quantidade THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Estoque insuficiente';
+        END IF;
+    END IF;
+END$$
+
+DELIMITER ;
+
+INSERT INTO categorias (nome_categoria, descricao) VALUES
+('Eletrônicos', 'Produtos eletrônicos'),
+('Ferramentas', 'Ferramentas manuais'),
+('Material de Escritório', 'Suprimentos para escritório'),
+('EPI', 'Equipamentos de Proteção'),
+('Peças Automotivas', 'Peças para veículos');
+
+INSERT INTO fornecedores (nome_fornecedor, cnpj, telefone, email, endereco) VALUES
+('Fornecedor Tech Ltda', '12.345.678/0001-90', '(11) 99999-9999', 'contato@tech.com', 'Rua Tech, 100 - SP'),
+('Ferramentas Premium S/A', '98.765.432/0001-10', '(21) 88888-8888', 'vendas@premium.com', 'Av. Ferramentas, 200 - RJ'),
+('Papelaria Central', '45.678.901/0001-23', '(31) 77777-7777', 'contato@central.com', 'Rua Papel, 300 - MG'),
+('EPI Segurança Total', '67.890.123/0001-45', '(41) 66666-6666', 'vendas@epi.com', 'Av. Segurança, 400 - PR'),
+('Auto Peças Brasil', '89.012.345/0001-67', '(51) 55555-5555', 'contato@auto.com', 'Rua Peças, 500 - RS');
+
+INSERT INTO produtos (nome, categoria, quantidade, valor_unitario, data_cadastro) VALUES
+('Placa-Mãe ASUS', 'Eletrônicos', 25, 450.00, '2026-01-15'),
+('Furadeira Bosch', 'Ferramentas', 10, 320.50, '2026-01-10'),
+('Papel A4 500 fls', 'Material de Escritório', 150, 25.90, '2026-01-20'),
+('Capacete Segurança', 'EPI', 30, 85.00, '2026-01-25'),
+('Pastas Suspensas', 'Material de Escritório', 200, 3.50, '2026-02-01'),
+('Parafusadeira', 'Ferramentas', 8, 280.00, '2026-02-05'),
+('Monitor LED 24"', 'Eletrônicos', 15, 750.00, '2026-02-10'),
+('Luvas Proteção', 'EPI', 50, 12.00, '2026-02-15');
+
+INSERT INTO movimentacoes (id_produto, tipo_movimento, quantidade, valor_unitario_momento, data_inicial, data_final, data_movimento, usuario_responsavel, observacao) VALUES
+(1, 'ENTRADA', 15, 450.00, '2026-01-15', NULL, '2026-01-15 08:30:00', 'João Silva', 'Compra inicial'),
+(2, 'ENTRADA', 5, 320.50, '2026-01-10', NULL, '2026-01-10 14:20:00', 'Maria Santos', 'Recebimento'),
+(3, 'ENTRADA', 100, 25.90, '2026-01-20', NULL, '2026-01-20 09:15:00', 'Carlos Oliveira', 'Pedido papel'),
+(4, 'ENTRADA', 30, 85.00, '2026-01-25', NULL, '2026-01-25 11:00:00', 'Ana Paula', 'Compra capacetes'),
+(1, 'ENTRADA', 10, 455.00, '2026-02-01', NULL, '2026-02-01 10:30:00', 'João Silva', 'Segunda compra'),
+(1, 'SAIDA', 3, 450.00, '2026-01-20', '2026-01-25', '2026-01-20 15:00:00', 'Pedro Santos', 'Retirada'),
+(2, 'SAIDA', 2, 320.50, '2026-01-22', '2026-01-28', '2026-01-22 09:30:00', 'Lucas Pereira', 'Empréstimo'),
+(3, 'SAIDA', 30, 25.90, '2026-01-28', '2026-02-02', '2026-01-28 13:45:00', 'Marina Costa', 'Uso admin'),
+(4, 'SAIDA', 5, 85.00, '2026-02-01', '2026-02-05', '2026-02-01 08:00:00', 'João Silva', 'Distribuição'),
+(1, 'SAIDA', 2, 450.00, '2026-02-05', '2026-02-10', '2026-02-05 16:20:00', 'Pedro Santos', 'Manutenção');
+
+INSERT INTO compras (id_produto, id_fornecedor, quantidade_comprada, valor_unitario_compra, data_compra, data_prevista_entrega, data_entrega, status_compra, observacao) VALUES
+(1, 1, 30, 440.00, '2026-01-05', '2026-01-20', '2026-01-18', 'ENTREGUE', 'Compra programada'),
+(2, 2, 10, 310.00, '2026-01-08', '2026-01-25', '2026-01-22', 'ENTREGUE', 'Reposição'),
+(3, 3, 200, 23.50, '2026-01-15', '2026-02-01', '2026-01-30', 'ENTREGUE', 'Compra grande'),
+(4, 4, 50, 80.00, '2026-01-20', '2026-02-10', NULL, 'PENDENTE', 'Aguardando entrega'),
+(5, 3, 300, 3.20, '2026-02-01', '2026-02-15', NULL, 'PENDENTE', 'Compra pastas');
